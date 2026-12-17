@@ -83,9 +83,9 @@ enum Envelope {
             var mac = keyed
             mac.update(data: block)
             let end = min(offset + 32, output.count)
-            Data(mac.finalize()).withUnsafeBytes { stream in
-                for i in offset..<end { output[i] ^= stream[i - offset] }
-            }
+            // An array, not Data.withUnsafeBytes: that call is ambiguous on the Xcode 26 SDK.
+            let stream = [UInt8](mac.finalize())
+            for i in offset..<end { output[i] ^= stream[i - offset] }
             offset = end
             counter += 1
         }
