@@ -31,15 +31,20 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Pick the newest Xcode 27
+      # Xcode 27 when the image has it. Otherwise the newest Xcode there, with the app's
+      # deployment target lowered to that SDK: Stardive uses no iOS 27-only API (its packages
+      # need iOS 17), and an app built on an older SDK runs on iOS 27.
+      - name: Pick the newest Xcode
         run: |
           XCODE=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$XCODE" ]; then
-            echo "::error::No Xcode 27 on this runner image. Installed: $(ls -d /Applications/Xcode*.app | xargs -n1 basename | tr '\n' ' ')"
-            exit 1
-          fi
+          [ -n "$XCODE" ] || XCODE=$(ls -d /Applications/Xcode_[0-9]*.app | sort -V | tail -1)
           sudo xcode-select -s "$XCODE/Contents/Developer"
           xcodebuild -version
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+          if [ "${SDK%%.*}" -lt 27 ]; then
+            echo "::warning::No Xcode 27 here; building with $(basename "$XCODE") (iOS $SDK SDK) and deployment target $SDK."
+            echo "DEPLOY_OVERRIDE=IPHONEOS_DEPLOYMENT_TARGET=$SDK" >> "$GITHUB_ENV"
+          fi
 
       - name: Install tools
         run: brew install xcodegen
@@ -57,7 +62,8 @@ jobs:
           xcodebuild -project Stardive.xcodeproj -scheme Stardive -configuration Debug \
             -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            build | tail -20
+            $DEPLOY_OVERRIDE build > build.log 2>&1 || { grep -E 'error:' build.log | sort -u | head -40; tail -30 build.log; exit 1; }
+          tail -5 build.log
           APP=build/Build/Products/Debug-iphoneos/Stardive.app
           # Ad-hoc sign inside out so the bundle is well-formed; SideStore re-signs it.
           find "$APP" -name '*.appex' -maxdepth 2 -exec codesign --force --timestamp=none --sign - {} \;
