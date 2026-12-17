@@ -13,6 +13,9 @@ on:
       bundle_prefix:
         description: Reverse-domain prefix for bundle ids (SideStore may rewrite it)
         default: com.stardive.user
+      runner:
+        description: GitHub-hosted macOS image (try another if the job is never picked up)
+        default: macos-latest
   push:
     tags: ["v*"]
 
@@ -21,7 +24,7 @@ permissions:
 
 jobs:
   build:
-    runs-on: macos-latest
+    runs-on: ${{ inputs.runner || 'macos-latest' }}
     timeout-minutes: 60
     env:
       PREFIX: ${{ inputs.bundle_prefix || 'com.stardive.user' }}
