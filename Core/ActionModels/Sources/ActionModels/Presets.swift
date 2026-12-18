@@ -16,7 +16,9 @@ extension ChatCompletionsActionModel {
     /// inkling-2-small on Cerebras, the primary when there is no OpenRouter key. `max_tokens` leaves room for about 1,000
     /// reasoning tokens plus the answer.
     public static func inkling(apiKey: String, reasoning: InklingReasoning = .standard) -> ChatCompletionsActionModel {
-        var extraBody: [String: JSONValue] = ["max_tokens": 2000, "stream_options": ["include_usage": true]]
+        // Keep max_tokens near what a reply needs (replies measured 40-480 completion tokens), in
+        // case the free tier counts the reserved amount against its per-minute token budget.
+        var extraBody: [String: JSONValue] = ["max_tokens": 1200, "stream_options": ["include_usage": true]]
         if reasoning != .standard { extraBody["reasoning_effort"] = .string(reasoning.rawValue) }
         return ChatCompletionsActionModel(Configuration(
             endpoint: URL(string: "https://api.cerebras.ai/v1/chat/completions")!,

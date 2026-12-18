@@ -90,7 +90,14 @@ final class SessionController: ObservableObject {
             let phone = try await connectRunner()
             try Task.checkCancellation()
             self.phone = phone
-            let loop = AgentLoop(phone: LoggedPhone(phone: phone, log: log), model: model)
+            // Without OpenRouter the model is Cerebras on a small per-minute token budget: spend it
+            // on finished sentences, not on guesses while the user is still speaking.
+            var config = AgentLoopConfig()
+            if SecretStore.get(.openrouter) == nil {
+                config.startsWhileSpeaking = false
+                config.maxEarlyModelCalls = 0
+            }
+            let loop = AgentLoop(phone: LoggedPhone(phone: phone, log: log), model: model, config: config)
             self.loop = loop
             modelName = model.name
             if listening {
@@ -217,7 +224,13 @@ final class SessionController: ObservableObject {
             primary = RetryingActionModel(logged(.deepSeekFlash(apiKey: openRouter)))
             secondary = logged(.terraFast(apiKey: openRouter))
         } else {
-            primary = SecretStore.get(.cerebras).map { RetryingActionModel(logged(.inkling(apiKey: $0))) }
+            // Cerebras' Free Trial allows 30K uncached tokens a minute: a task of several steps
+            // runs into it, so wait the limit out instead of failing the task.
+            primary = SecretStore.get(.cerebras).map {
+                RateLimitWaitingModel(RetryingActionModel(logged(.inkling(apiKey: $0)))) { wait in
+                    log.add("rate limited: waiting \(Int(wait)) s for the model's per-minute limit")
+                }
+            }
             secondary = SecretStore.get(.gmi).map { logged(.terra(apiKey: $0)) }
         }
         switch (primary, secondary) {
