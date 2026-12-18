@@ -69,7 +69,11 @@ switch ($Command) {
         $keys = @{}
         if ($env:OPENROUTER_API_KEY) { $keys.openrouter = $env:OPENROUTER_API_KEY }
         if ($env:SONIOX_API_KEY) { $keys.soniox = $env:SONIOX_API_KEY }
-        if (-not $keys.Count) { throw 'Set $env:OPENROUTER_API_KEY and $env:SONIOX_API_KEY first.' }
+        if ($env:CEREBRAS_API_KEY) { $keys.cerebras = $env:CEREBRAS_API_KEY }
+        if ($env:GMI_API_KEY) { $keys.gmi = $env:GMI_API_KEY }
+        # No Soniox key: the app uses Apple's on-device speech recognition, which is free.
+        # No OpenRouter key: it uses inkling-2-small on Cerebras (CEREBRAS_API_KEY).
+        if (-not $keys.Count) { throw 'Set $env:OPENROUTER_API_KEY or $env:CEREBRAS_API_KEY (and optionally $env:SONIOX_API_KEY) first.' }
         try {
             $r = Invoke-RestMethod -Method Post -TimeoutSec 10 -ContentType 'application/json' -Uri http://127.0.0.1:8201/secrets -Body ($keys | ConvertTo-Json)
         } catch { throw 'Stardive is not answering on 127.0.0.1:8201: is the app open, and did you run `forward`?' }
