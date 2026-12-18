@@ -57,8 +57,34 @@ Elements:
 4 Icon "Calculator" at 370,880
 5 Icon "Settings" at 70,120"""
 
+def app_view():
+    """The element list exactly as the Stardive app builds it (GET /look on its debug port,
+    during a silent session), formatted as ActionPrompt.userText does."""
+    base = "http://127.0.0.1:8201"
+    post = lambda path: urllib.request.urlopen(urllib.request.Request(base + path, data=b"", method="POST"), timeout=60).read()
+    post("/start-without-speech")
+    try:
+        look = json.loads(urllib.request.urlopen(base + "/look", timeout=30).read())
+    finally:
+        post("/stop")
+    w, h = look["size"]
+    text = (f"Instruction: Open calculator\nSteps already taken: none\n"
+            f"Screen: {round(w)}x{round(h)} points, app {look['app']}\nElements:\n" + "\n".join(look["elements"]))
+    print(f"app view: {len(look['elements'])} elements, app {look['app']}")
+    if "--nudge" in sys.argv:
+        # Candidate fix: inkling-2-small sometimes decides in its reasoning and then writes no
+        # answer. End the message with an explicit request for the lines.
+        text += "\n\nNow reply with the action lines only, at least one."
+        print("nudge: on")
+    return text
+
+
 user_content = USER
-if "--stardive" in sys.argv:
+if "--app" in sys.argv:
+    SYSTEM, USER = STARDIVE_SYSTEM, app_view()
+    user_content = USER
+    sys.argv.append("--stardive")
+elif "--stardive" in sys.argv:
     SYSTEM, USER = STARDIVE_SYSTEM, STARDIVE_USER
     user_content = USER
 if "--screen" in sys.argv:
@@ -80,37 +106,39 @@ body = {
     "stream_options": {"include_usage": True},
     "messages": [{"role": "system", "content": SYSTEM}, {"role": "user", "content": user_content}],
 }
-req = urllib.request.Request(
-    "https://api.cerebras.ai/v1/chat/completions",
-    data=json.dumps(body).encode(),
-    headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-    method="POST",
-)
-fields, content, reasoning, shown = set(), "", "", 0
-try:
-    with urllib.request.urlopen(req, timeout=60) as resp:
-        for raw in resp:
-            line = raw.decode("utf-8", "replace").strip()
-            if not line:
-                continue
-            if shown < 6:
-                print("RAW:", line[:400])
-                shown += 1
-            if not line.startswith("data:") or line.endswith("[DONE]"):
-                continue
-            chunk = json.loads(line[5:])
-            for choice in chunk.get("choices") or []:
-                delta = choice.get("delta") or {}
-                fields.update(delta.keys())
-                content += delta.get("content") or ""
-                reasoning += delta.get("reasoning") or delta.get("reasoning_content") or ""
-                if choice.get("finish_reason"):
-                    print("finish_reason:", choice["finish_reason"])
-            if chunk.get("usage"):
-                print("usage:", chunk["usage"])
-except urllib.error.HTTPError as e:
-    print("HTTP", e.code, e.read().decode("utf-8", "replace")[:500])
-    raise SystemExit(1)
-print("delta fields seen:", sorted(fields))
-print("content:", repr(content[:500]))
-print("reasoning (start):", repr(reasoning[:300]))
+reps = 3 if "--app" in sys.argv else 1
+for rep in range(reps):
+    req = urllib.request.Request(
+        "https://api.cerebras.ai/v1/chat/completions",
+        data=json.dumps(body).encode(),
+        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
+        method="POST",
+    )
+    fields, content, reasoning, shown, finish = set(), "", "", 0, None
+    print(f"--- request {rep + 1} of {reps}")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as resp:
+            for raw in resp:
+                line = raw.decode("utf-8", "replace").strip()
+                if not line:
+                    continue
+                if shown < 4 and rep == 0:
+                    print("RAW:", line[:300])
+                    shown += 1
+                if not line.startswith("data:") or line.endswith("[DONE]"):
+                    continue
+                chunk = json.loads(line[5:])
+                for choice in chunk.get("choices") or []:
+                    delta = choice.get("delta") or {}
+                    fields.update(delta.keys())
+                    content += delta.get("content") or ""
+                    reasoning += delta.get("reasoning") or delta.get("reasoning_content") or ""
+                    finish = choice.get("finish_reason") or finish
+                if chunk.get("usage"):
+                    print("usage:", chunk["usage"])
+    except urllib.error.HTTPError as e:
+        print("HTTP", e.code, e.read().decode("utf-8", "replace")[:500])
+        raise SystemExit(1)
+    print("finish_reason:", finish, "| delta fields:", sorted(fields))
+    print("content:", repr(content[:500]))
+    print("reasoning (end):", repr(reasoning[-400:]))

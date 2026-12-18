@@ -21,6 +21,14 @@ struct ChatCompletionsReply {
     private var answerStart = ""
     /// Whether the endpoint sent `[DONE]`, after which nothing more belongs to the reply.
     private(set) var isComplete = false
+    /// See `ChatCompletionsActionModel.Configuration.salvagesReasoning`.
+    private let salvagesReasoning: Bool
+    /// The end of the reasoning text, for `salvagesReasoning`.
+    private var reasoningTail = ""
+
+    init(salvagesReasoning: Bool = false) {
+        self.salvagesReasoning = salvagesReasoning
+    }
 
     /// Handles one payload that arrived `elapsed` after the request was sent and returns the
     /// actions whose lines it completed.
@@ -52,6 +60,10 @@ struct ChatCompletionsReply {
             let reasoning = choice.delta?.reasoning ?? choice.delta?.reasoningContent ?? ""
             if firstToken == nil, !content.isEmpty || !reasoning.isEmpty { firstToken = elapsed }
             if answerStart.count < 200 { answerStart += content.prefix(200 - answerStart.count) }
+            if salvagesReasoning, !reasoning.isEmpty {
+                reasoningTail += reasoning
+                if reasoningTail.count > 1200 { reasoningTail = String(reasoningTail.suffix(600)) }
+            }
             actions += parser.feed(content)
         }
         if firstAction == nil, !actions.isEmpty { firstAction = elapsed }
@@ -78,9 +90,12 @@ struct ChatCompletionsReply {
                 throw ActionModelError.badReply("the stream ended before the reply was complete")
             }
             actions = parser.finish()
+            let answer = answerStart.trimmingCharacters(in: .whitespacesAndNewlines)
+            if actions.isEmpty, firstAction == nil, answer.isEmpty, salvagesReasoning {
+                actions = Self.lastAction(in: reasoningTail)
+            }
             if !actions.isEmpty, firstAction == nil { firstAction = elapsed }
             guard firstAction != nil else {
-                let answer = answerStart.trimmingCharacters(in: .whitespacesAndNewlines)
                 throw ActionModelError.badReply(answer.isEmpty ? "the model's answer was empty" : "the model's answer held no action: \(answer)")
             }
         }
@@ -92,6 +107,19 @@ struct ChatCompletionsReply {
             completionTokens: completionTokens
         )
         return (actions, timing)
+    }
+
+    /// The last unambiguous action named in the end of `reasoning`, such as `open "Calculator"`
+    /// in "Let me just do open "Calculator".", or none. Bare words that also occur in prose
+    /// (home, enter, wait) are never taken; only a keyword with its argument is.
+    static func lastAction(in reasoning: String) -> [Action] {
+        let tail = String(reasoning.suffix(400))
+        let pattern = #"(open "[^"\n]+"|tap_xy \d+(?:\.\d+)? \d+(?:\.\d+)?|tap \d+|swipe (?:up|down|left|right)|type "[^"\n]*")"#
+        guard let regex = try? NSRegularExpression(pattern: pattern),
+              let last = regex.matches(in: tail, range: NSRange(tail.startIndex..., in: tail)).last,
+              let range = Range(last.range, in: tail) else { return [] }
+        var parser = ActionLineParser()
+        return parser.feed(String(tail[range]) + "\n")
     }
 
     private func milliseconds(_ duration: Duration) -> Double {

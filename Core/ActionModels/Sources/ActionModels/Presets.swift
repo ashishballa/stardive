@@ -24,7 +24,11 @@ extension ChatCompletionsActionModel {
             model: "inkling-2-small",
             name: reasoning == .standard ? "inkling-2-small" : "inkling-2-small (\(reasoning.rawValue) reasoning)",
             extraBody: extraBody,
-            timeout: 10
+            timeout: 10,
+            // On an unclear screen it often decides in its reasoning and then answers nothing
+            // (3 of 3 times on Stardive's own screen). The reminder alone fixed 2 of 3.
+            answerReminder: "Now reply with the action lines only, at least one.",
+            salvagesReasoning: true
         ))
     }
 

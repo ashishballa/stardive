@@ -35,6 +35,12 @@ public struct ChatCompletionsActionModel: ActionModel {
         /// The space the model is shown positions in and writes `tap_xy` in. Emitted point taps
         /// are always in screen points.
         public var coordinates: ModelCoordinates
+        /// Appended to the user text, for a model that needs reminding to answer at all.
+        public var answerReminder: String?
+        /// When the answer is empty, take the last action line named at the end of the
+        /// reasoning instead of failing. For a model that sometimes decides in its reasoning
+        /// and then ends without an answer (inkling-2-small).
+        public var salvagesReasoning: Bool
 
         public init(
             endpoint: URL,
@@ -44,8 +50,12 @@ public struct ChatCompletionsActionModel: ActionModel {
             extraBody: [String: JSONValue] = [:],
             timeout: TimeInterval = 30,
             sendsScreenshot: Bool = true,
-            coordinates: ModelCoordinates = .points
+            coordinates: ModelCoordinates = .points,
+            answerReminder: String? = nil,
+            salvagesReasoning: Bool = false
         ) {
+            self.answerReminder = answerReminder
+            self.salvagesReasoning = salvagesReasoning
             self.endpoint = endpoint
             self.apiKey = apiKey
             self.model = model
@@ -88,7 +98,7 @@ public struct ChatCompletionsActionModel: ActionModel {
         return AsyncThrowingStream { continuation in
             let task = Task {
                 do {
-                    try await Self.stream(urlRequest, session: session) { event in
+                    try await Self.stream(urlRequest, session: session, salvageReasoning: configuration.salvagesReasoning) { event in
                         if case .action(let action) = event {
                             continuation.yield(.action(configuration.coordinates.toScreen(action, width: screen.width, height: screen.height)))
                         } else {
@@ -109,7 +119,8 @@ public struct ChatCompletionsActionModel: ActionModel {
     /// The HTTP request for `request`: a streaming POST with the system prompt, one user message
     /// and the extra body parameters.
     func makeURLRequest(for request: ModelRequest) throws -> URLRequest {
-        let text = ActionPrompt.userText(for: request, coordinates: configuration.coordinates)
+        var text = ActionPrompt.userText(for: request, coordinates: configuration.coordinates)
+        if let reminder = configuration.answerReminder { text += "\n\n" + reminder }
         let userContent: JSONValue
         if configuration.sendsScreenshot, let jpeg = request.observation.jpeg {
             userContent = [
@@ -140,13 +151,14 @@ public struct ChatCompletionsActionModel: ActionModel {
 
     // MARK: - Response
 
-    private static func stream(_ urlRequest: URLRequest, session: URLSession, emit: (ModelEvent) -> Void) async throws {
+    private static func stream(_ urlRequest: URLRequest, session: URLSession, salvageReasoning: Bool,
+                               emit: (ModelEvent) -> Void) async throws {
         let start = ContinuousClock.now
         let (bytes, response) = try await session.bytes(for: urlRequest)
         if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
             throw await httpError(http, body: bytes)
         }
-        try await readEvents(from: bytes, startedAt: start, emit: emit)
+        try await readEvents(from: bytes, startedAt: start, salvageReasoning: salvageReasoning, emit: emit)
     }
 
     /// Reads an SSE chat-completions stream into events: each action as its line completes,
@@ -154,10 +166,11 @@ public struct ChatCompletionsActionModel: ActionModel {
     static func readEvents<Bytes: AsyncSequence>(
         from bytes: Bytes,
         startedAt start: ContinuousClock.Instant,
+        salvageReasoning: Bool = false,
         emit: (ModelEvent) -> Void
     ) async throws where Bytes.Element == UInt8 {
         var decoder = ServerSentEventDecoder()
-        var reply = ChatCompletionsReply()
+        var reply = ChatCompletionsReply(salvagesReasoning: salvageReasoning)
         for try await byte in bytes {
             guard let payload = decoder.push(byte) else { continue }
             for action in try reply.receive(payload, at: .now - start) { emit(.action(action)) }

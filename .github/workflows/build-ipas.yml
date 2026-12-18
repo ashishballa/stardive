@@ -49,6 +49,11 @@ jobs:
       - name: Install tools
         run: brew install xcodegen
 
+      - name: Test the model package
+        continue-on-error: true
+        working-directory: Core/ActionModels
+        run: swift test 2>&1 | tail -40
+
       - name: Build the runner (unsigned)
         working-directory: vendor/iCTRL
         run: |
