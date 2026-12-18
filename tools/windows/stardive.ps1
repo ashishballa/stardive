@@ -27,6 +27,15 @@ function Assert-Usbmux {
     }
 }
 
+function Stop-Forwards {
+    # Every pymobiledevice3 forward of 8200 or 8201, not only those in the pid file: a stale one
+    # keeps the port and answers nothing.
+    if (Test-Path $PidFile) { Remove-Item $PidFile }
+    Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
+        Where-Object { $_.CommandLine -match 'usbmux forward .*\b820[01]\b' } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+
 switch ($Command) {
     'status' {
         Assert-Usbmux
@@ -60,6 +69,7 @@ switch ($Command) {
     }
     'forward' {
         Assert-Usbmux
+        Stop-Forwards
         $procs = foreach ($p in 8200, 8201) {
             Start-Process python -ArgumentList ($Pmd + @('usbmux', 'forward', '--host', '127.0.0.1', "$p", "$p")) -WindowStyle Hidden -PassThru
         }
@@ -67,7 +77,7 @@ switch ($Command) {
         Write-Host "Forwarding 127.0.0.1:8200 and :8201 to the phone (pids $($procs.Id -join ', '))."
     }
     'unforward' {
-        if (Test-Path $PidFile) { Get-Content $PidFile | ForEach-Object { Stop-Process -Id $_ -ErrorAction SilentlyContinue }; Remove-Item $PidFile }
+        Stop-Forwards
         Write-Host 'Forwards stopped.'
     }
     'pair' {
