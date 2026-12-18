@@ -86,6 +86,8 @@ jobs:
         run: |
           mkdir -p dist
           cp Stardive.ipa vendor/iCTRL/iCTRLUITests-Runner.ipa dist/
+          # iLoader (isideload) wants plug-in ids under the app id; SideStore takes the original.
+          python3 -I tools/windows/fix_runner_ids.py dist/iCTRLUITests-Runner.ipa
           (cd dist && shasum -a 256 *.ipa > SHA256SUMS && cat SHA256SUMS)
 
       - uses: actions/upload-artifact@v4
