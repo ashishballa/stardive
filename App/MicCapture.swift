@@ -39,13 +39,18 @@ final class MicCapture {
             }
             let tap = Tap(output: output, sampleRate: format.sampleRate)
             let size: AVAudioFrameCount = if case .native = output { 1024 } else { 2048 }
-            try input.installAudioTap(onBus: 0, bufferSize: size, format: format) { [weak self] buffer, _ in
-                guard let self, let level = tap.receive(buffer) else { return }
+            let handle: (Float?) -> Void = { [weak self] level in
+                guard let self, let level else { return }
                 self.lock.withLock {
                     self.buffers += 1
                     self.latestLevel = level
                 }
             }
+            #if LEGACY_SDK
+            input.installTap(onBus: 0, bufferSize: size, format: format) { buffer, _ in handle(tap.receive(buffer)) }
+            #else
+            try input.installAudioTap(onBus: 0, bufferSize: size, format: format) { buffer, _ in handle(tap.receive(buffer)) }
+            #endif
             self.engine = engine
             engine.prepare()
             try engine.start()
@@ -81,6 +86,30 @@ final class MicCapture {
             }
         }
 
+        #if LEGACY_SDK
+        // Pre-iOS 27 SDK: the tap hands over a buffer it reuses, so .native gets a copy.
+        func receive(_ buffer: AVAudioPCMBuffer) -> Float? {
+            guard buffer.frameLength > 0, let channels = buffer.floatChannelData else { return nil }
+            let samples = UnsafeBufferPointer(start: channels[0], count: Int(buffer.frameLength))
+            var sum: Float = 0
+            for sample in samples { sum += sample * sample }
+            switch output {
+            case .pcm16(let send):
+                if let data = converter?.convert(samples) { send(data) }
+            case .native(let send):
+                if let copy = AVAudioPCMBuffer(pcmFormat: buffer.format, frameCapacity: buffer.frameLength),
+                   let target = copy.floatChannelData {
+                    copy.frameLength = buffer.frameLength
+                    for c in 0..<Int(buffer.format.channelCount) {
+                        target[c].update(from: channels[c], count: Int(buffer.frameLength))
+                    }
+                    send(copy)
+                }
+            case .meterOnly: break
+            }
+            return min(1, (sum / Float(samples.count)).squareRoot() * 8)
+        }
+        #else
         func receive(_ buffer: AVReadOnlyAudioPCMBuffer) -> Float? {
             guard buffer.frameLength > 0, case .float(let channel) = buffer.channelData(0) else { return nil }
             return channel.withUnsafeBufferPointer { samples in
@@ -95,5 +124,6 @@ final class MicCapture {
                 return min(1, (sum / Float(samples.count)).squareRoot() * 8)
             }
         }
+        #endif
     }
 }

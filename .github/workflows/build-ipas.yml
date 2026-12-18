@@ -43,7 +43,7 @@ jobs:
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           if [ "${SDK%%.*}" -lt 27 ]; then
             echo "::warning::No Xcode 27 here; building with $(basename "$XCODE") (iOS $SDK SDK) and deployment target $SDK."
-            echo "DEPLOY_OVERRIDE=IPHONEOS_DEPLOYMENT_TARGET=$SDK" >> "$GITHUB_ENV"
+            echo "LEGACY_SDK_VERSION=$SDK" >> "$GITHUB_ENV"
           fi
 
       - name: Install tools
@@ -59,10 +59,16 @@ jobs:
         run: |
           printf 'DEVELOPMENT_TEAM =\nSTARDIVE_BUNDLE_PREFIX = %s\n' "$PREFIX" > Config/Local.xcconfig
           xcodegen generate
+          # On an older SDK: lower the deployment target to it, and compile the LEGACY_SDK
+          # paths (App/MicCapture.swift, App/AudioInputMonitor.swift) instead of iOS 27 APIs.
+          EXTRA=()
+          if [ -n "${LEGACY_SDK_VERSION:-}" ]; then
+            EXTRA=("IPHONEOS_DEPLOYMENT_TARGET=$LEGACY_SDK_VERSION" 'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) DEBUG LEGACY_SDK')
+          fi
           xcodebuild -project Stardive.xcodeproj -scheme Stardive -configuration Debug \
             -destination 'generic/platform=iOS' -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            $DEPLOY_OVERRIDE build > build.log 2>&1 || { grep -E 'error:' build.log | sort -u | head -40; tail -30 build.log; exit 1; }
+            "${EXTRA[@]}" build > build.log 2>&1 || { grep -E 'error:' build.log | sort -u | head -40; tail -30 build.log; exit 1; }
           tail -5 build.log
           APP=build/Build/Products/Debug-iphoneos/Stardive.app
           # Ad-hoc sign inside out so the bundle is well-formed; SideStore re-signs it.
