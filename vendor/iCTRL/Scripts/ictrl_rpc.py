@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# Changed by Stardive: platform.node() instead of os.uname(), which Windows lacks.
 """iCTRL client — pairing + encrypted-envelope JSON-RPC (protocol v1).
 
 All request-path crypto is HMAC-SHA256 only, so this is portable to any language
@@ -44,6 +45,7 @@ import hmac
 import http.client
 import json
 import os
+import platform
 import secrets
 import select
 import socket
@@ -861,7 +863,7 @@ def main() -> int:
     sc.add_argument("--wait", type=float, default=3.0, help="seconds to listen (default 3)")
 
     p = sub.add_parser("pair", help="pair with the device (blocks on approval)")
-    p.add_argument("--name", default=os.uname().nodename)
+    p.add_argument("--name", default=platform.node())
     p.add_argument("--plain", action="store_true",
                    help="plaintext grant; localhost/USB only")
 
@@ -879,7 +881,7 @@ def main() -> int:
     s.add_argument("--scale", type=float, default=2.0)
 
     args = ap.parse_args()
-    client_name = os.uname().nodename
+    client_name = platform.node()
 
     def rpc(method: str, params: dict | None = None) -> dict:
         if args.nearby:
