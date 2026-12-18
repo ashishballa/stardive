@@ -96,10 +96,14 @@ final class DebugServer {
             await session.inject(partial: String(decoding: request.body, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
         case ("POST", "/cancel"):
             await session.cancelConfirmation()
+        case ("POST", "/forget-steps"):
+            SessionController.stepCache.removeAll()
         default:
             break
         }
-        return session.status()
+        var status = session.status()
+        status["cached_steps"] = SessionController.stepCache.count
+        return status
     }
 
     /// A parsed HTTP request; nil until the whole body has arrived.

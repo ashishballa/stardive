@@ -211,6 +211,22 @@ final class SessionController: ObservableObject {
 
     // MARK: - Parts
 
+    /// Kept in Application Support, so it survives app updates and restarts.
+    nonisolated static let stepCache: StepCache = {
+        let folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
+        return StepCache(fileURL: folder?.appendingPathComponent("StepCache.json"))
+    }()
+
+    /// One random id per install, sent as Cerebras' prompt_cache_key so that this phone's
+    /// requests reach the backend that holds their cached start.
+    nonisolated static var promptCacheKey: String {
+        let name = "promptCacheKey"
+        if let key = UserDefaults.standard.string(forKey: name) { return key }
+        let key = "stardive-" + UUID().uuidString
+        UserDefaults.standard.set(key, forKey: name)
+        return key
+    }
+
     /// With an OpenRouter key: DeepSeek V4.1 Flash, asked twice if it answers with nothing, then
     /// Terra on OpenAI's priority tier. Without one: Inkling on Cerebras, then Terra on GMI Cloud.
     private func makeModel() throws -> any ActionModel {
@@ -226,9 +242,14 @@ final class SessionController: ObservableObject {
         } else {
             // Cerebras' Free Trial allows 30K uncached tokens a minute: a task of several steps
             // runs into it, so wait the limit out instead of failing the task.
-            primary = SecretStore.get(.cerebras).map {
-                RateLimitWaitingModel(RetryingActionModel(logged(.inkling(apiKey: $0)))) { wait in
+            primary = SecretStore.get(.cerebras).map { key -> any ActionModel in
+                let model = logged(.inkling(apiKey: key, cacheKey: SessionController.promptCacheKey))
+                let waiting = RateLimitWaitingModel(RetryingActionModel(model)) { wait in
                     log.add("rate limited: waiting \(Int(wait)) s for the model's per-minute limit")
+                }
+                // Steps of finished tasks, answered again on the same screen without the model.
+                return CachingActionModel(waiting, cache: SessionController.stepCache) { count in
+                    log.add("step cache: \(count) actions reused, no model call")
                 }
             }
             secondary = SecretStore.get(.gmi).map { logged(.terra(apiKey: $0)) }

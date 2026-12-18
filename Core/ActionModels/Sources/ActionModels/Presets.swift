@@ -15,11 +15,16 @@ extension ChatCompletionsActionModel {
 
     /// inkling-2-small on Cerebras, the primary when there is no OpenRouter key. `max_tokens` leaves room for about 1,000
     /// reasoning tokens plus the answer.
-    public static func inkling(apiKey: String, reasoning: InklingReasoning = .standard) -> ChatCompletionsActionModel {
-        // Keep max_tokens near what a reply needs (replies measured 40-480 completion tokens), in
-        // case the free tier counts the reserved amount against its per-minute token budget.
+    /// `cacheKey` is sent as `prompt_cache_key`: a routing hint that sends this phone's requests
+    /// to the same Cerebras backend, so the shared start of every request (the system prompt, then
+    /// within a task the instruction and steps taken) is read from Cerebras' prompt cache. Cached
+    /// tokens do not count toward the free trial's 30K uncached tokens a minute.
+    public static func inkling(apiKey: String, reasoning: InklingReasoning = .standard, cacheKey: String? = nil) -> ChatCompletionsActionModel {
+        // Cerebras reserves the input plus max_tokens against the per-minute limit before it runs a
+        // request, so keep max_tokens near what a reply needs (replies measured 40-480 tokens).
         var extraBody: [String: JSONValue] = ["max_tokens": 1200, "stream_options": ["include_usage": true]]
         if reasoning != .standard { extraBody["reasoning_effort"] = .string(reasoning.rawValue) }
+        if let cacheKey { extraBody["prompt_cache_key"] = .string(String(cacheKey.prefix(64))) }
         return ChatCompletionsActionModel(Configuration(
             endpoint: URL(string: "https://api.cerebras.ai/v1/chat/completions")!,
             apiKey: apiKey,
