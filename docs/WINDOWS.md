@@ -19,7 +19,8 @@ All commands below are `tools\windows\stardive.ps1 <command>` from the repo fold
    Mode → On. The phone restarts; confirm. `status` should then say `true`.
 2. **Build the packages.** On GitHub: Actions → *Build IPAs* → Run workflow. Download the
    `stardive-ipas` artifact: `Stardive.ipa` and `iCTRLUITests-Runner.ipa`.
-3. **SideStore.** Install it with [iLoader](https://github.com/nab138/iLoader), and
+3. **iLoader instead of SideStore** (no VPN needed): fix the runner's plug-in id first with `python -I tools\windows\fix_runner_ids.py iCTRLUITests-Runner.ipa`, then Import IPA in [iLoader](https://github.com/nab138/iLoader) for `iCTRLUITests-Runner-iloader.ipa` and `Stardive.ipa`. Re-import every 7 days.
+3b. **Or SideStore.** Install it with [iLoader](https://github.com/nab138/iLoader), and
    [LocalDevVPN](https://apps.apple.com/app/localdevvpn/id6755608044) from the App Store (connect it).
    Use the latest SideStore: older ones sign with `ldid`, which skips the runner's `.xctest`.
 4. **Install both IPAs** in SideStore (My Apps → +), then trust your Apple ID under Settings →
@@ -57,3 +58,4 @@ In Stardive tap **Talk**, approve its pairing request the same way, leave the ap
 - The build uses whatever Xcode 27 GitHub's `macos-latest` image has; the workflow fails clearly if
   there is none.
 - SideStore may change the bundle ids. If Stardive can't find the runner, check `check` first.
+
