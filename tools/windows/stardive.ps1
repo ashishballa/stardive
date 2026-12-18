@@ -46,6 +46,18 @@ switch ($Command) {
         Invoke-Pmd mounter auto-mount
         Write-Host 'Developer Disk Image mounted. Now tap iCTRLUITests-Runner on the Home Screen.'
     }
+    'runner' {
+        # Start the runner as a UI-test session, as Xcode does. Keep this window open: iOS
+        # authorizes the runner only while this session lives ("Not authorized for performing
+        # UI testing actions" and black screenshots once it ends). UTF-8 output matters: the
+        # runner's log has emoji, and the default Windows code page crashes the session on them.
+        Assert-Usbmux
+        $env:PYTHONUTF8 = '1'; $env:PYTHONIOENCODING = 'utf-8'
+        $id = ((& python @Pmd apps list --type User) | ConvertFrom-Json).PSObject.Properties.Name | Where-Object { $_ -like '*ictrl.uitests.xctrunner*' } | Select-Object -First 1
+        if (-not $id) { throw 'The runner is not installed. Install iCTRLUITests-Runner-iloader.ipa with iLoader.' }
+        Write-Host "Starting $id (leave this window open; Ctrl+C stops the runner)."
+        & python @Pmd developer dvt xcuitest $id --output-log (Join-Path $env:TEMP 'ictrl-xcuitest.log')
+    }
     'forward' {
         Assert-Usbmux
         $procs = foreach ($p in 8200, 8201) {

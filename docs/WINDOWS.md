@@ -33,7 +33,7 @@ All commands below are `tools\windows\stardive.ps1 <command>` from the repo fold
 .\tools\windows\stardive.ps1 mount      # Developer Disk Image
 ```
 
-Tap **iCTRLUITests-Runner** on the Home Screen. Allow notifications, Local Network, and enter the
+Start the runner with `.\tools\windows\stardive.ps1 runner` in its own window and leave it open: iOS authorizes the runner only while that session lives (black screenshots and "Not authorized for performing UI testing actions" once it ends). Allow notifications, Local Network, and enter the
 passcode if asked. Then:
 
 ```powershell
@@ -58,4 +58,5 @@ In Stardive tap **Talk**, approve its pairing request the same way, leave the ap
 - The build uses whatever Xcode 27 GitHub's `macos-latest` image has; the workflow fails clearly if
   there is none.
 - SideStore may change the bundle ids. If Stardive can't find the runner, check `check` first.
+
 
